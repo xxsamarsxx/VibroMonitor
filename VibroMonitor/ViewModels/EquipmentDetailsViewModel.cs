@@ -196,7 +196,7 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
         await _db.EquipmentPoints.AddAsync(pt);
         await _db.SaveChangesAsync();
 
-        _db.EquipmentItems.Update(Equipment);
+        //_db.EquipmentItems.Update(Equipment);
 
 
         //_db.EquipmentPoints.Add(pt);
@@ -210,20 +210,27 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
         };
 
         var res = window.ShowDialog();
-        Equipment.Points.Add(pt);
+
+        //try
+        //{
+        //    await _db.SaveChangesAsync();
+        //}
+        //catch (Exception ex)
+        //{
+        //    MessageBox.Show($"Ошибка при добавлении точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+        //}
 
         try
         {
-            await _db.SaveChangesAsync();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Ошибка при добавлении точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
 
-        try
-        {
-            Equipment = await _db.EquipmentItems.Include(e => e.Points).FirstAsync(e => e.Id == Equipment.Id);
+            var a = await _db.EquipmentItems
+                .AsNoTracking()
+                .Include(x => x.Points)
+                .Include(x => x.Alarms)
+                .FirstOrDefaultAsync(x => x.Id == Equipment.Id);
+
+            Equipment.Points = a.Points;
+            OnPropertyChanged(nameof(Equipment));
             await SubscribePointsAsync();
         }
         catch (Exception ex)
@@ -285,6 +292,14 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
 
         try
         {
+            var a = await _db.EquipmentItems
+                .AsNoTracking()
+                .Include(x => x.Points)
+                .Include(x => x.Alarms)
+                .FirstOrDefaultAsync(x => x.Id == Equipment.Id);
+
+            Equipment.Points = a.Points;
+            OnPropertyChanged(nameof(Equipment));
             await SubscribePointsAsync();
         }
         catch (Exception ex)
