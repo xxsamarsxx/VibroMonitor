@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Windows;
 using VibroMonitor.Data;
 using VibroMonitor.Views;
@@ -7,11 +8,13 @@ namespace VibroMonitor.Services;
 public class AdminService
 {
     private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _factory;
     private bool _isAuthenticated = false;
 
-    public AdminService(AppDbContext db)
+    public AdminService(IDbContextFactory<AppDbContext> factory)
     {
-        _db = db;
+        _factory = factory;
+        _db = _factory.CreateDbContext();
     }
 
     public bool IsAuthenticated => _isAuthenticated;

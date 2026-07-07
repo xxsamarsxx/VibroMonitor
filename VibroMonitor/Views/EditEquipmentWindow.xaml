@@ -7,7 +7,8 @@
         xmlns:viewmodels="clr-namespace:VibroMonitor.ViewModels"
         d:DataContext="{d:DesignInstance Type=viewmodels:EditEquipmentViewModel}"
         mc:Ignorable="d"
-        Title="Редактирование оборудования" Height="300" Width="520" WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
+        Title="Редактирование оборудования" Height="300" Width="520" WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        FocusManager.FocusedElement="{Binding ElementName=NameBox}">
     <Grid Margin="16">
         <Border Padding="12" Background="{StaticResource CardBackground}" BorderBrush="{StaticResource BorderBrushModern}" BorderThickness="1">
             <Grid>
@@ -21,7 +22,7 @@
 
         <!-- Название -->
         <TextBlock Grid.Row="0" Text="Название оборудования:" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" Margin="0,0,0,8"/>
-        <TextBox Grid.Row="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Height="40" FontSize="14" Margin="0,0,0,16" />
+        <TextBox x:Name="NameBox" Grid.Row="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Height="40" FontSize="14" Margin="0,0,0,16" />
 
         <!-- Путь к изображению -->
         <TextBlock Grid.Row="2" Text="Путь к изображению:" FontWeight="SemiBold" Foreground="{StaticResource SubtleText}" Margin="0,0,0,8"/>
@@ -41,6 +42,7 @@
             <Button Grid.Column="1" Content="Сохранить" Width="120" Height="40" Margin="0,0,8,0" 
                     Command="{Binding SaveCommand}" 
                     CommandParameter="{Binding RelativeSource={RelativeSource AncestorType=Window}}"
+                    IsDefault="True"
                     Background="{StaticResource SuccessBrush}" Foreground="White" FontSize="14" FontWeight="SemiBold" />
 
             <Button Grid.Column="2" Content="Отмена" Width="120" Height="40"

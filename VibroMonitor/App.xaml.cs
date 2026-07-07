@@ -38,18 +38,29 @@ namespace VibroMonitor
                 .UseSerilog()
                 .ConfigureServices((hostContext, services) =>
                 {
-                    services.AddDbContext<AppDbContext>(opts =>
+                    services.AddDbContextFactory<AppDbContext>(opts =>
                         opts.UseNpgsql(hostContext.Configuration.GetConnectionString("Default")));
 
                     services.AddSingleton(hostContext.Configuration);
                     services.AddSingleton<MqttService>();
                     services.AddSingleton<VibroMonitor.Services.AdminService>();
 
+                    // navigation
+                    services.AddSingleton<INavigationService, NavigationService>();
+
+                    // MainViewModel as Singleton so it's shared between MainWindow and MainPage
+                    services.AddSingleton<MainViewModel>();
+
+                    // views
                     services.AddTransient<MainWindow>();
-                    services.AddTransient<MainViewModel>();
-                    services.AddTransient<EquipmentDetailsViewModel>();
+                    services.AddTransient<MainPage>();
+                    services.AddTransient<EquipmentDetailsPage>();
                     services.AddTransient<Views.PasswordPromptWindow>();
                     services.AddTransient<Views.ChangePasswordWindow>();
+
+                    // viewmodels - transient for details
+                    services.AddTransient<EquipmentDetailsViewModel>();
+
                     services.AddLogging(loggingBuilder =>
                     {
                         loggingBuilder.ClearProviders();

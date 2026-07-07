@@ -113,36 +113,39 @@ try
 
             var level = point.GetAlertLevel();
             // Only act if level is not Normal (no need to create alarms for Normal)
-            if (level != AlertLevel.Normal)
+            if (level > AlertLevel.Lo)
             {
                 // Check for existing active alarms for this equipment point
-                var existing = await db.AlarmItem
-                    .Where(a => a.EquipmentPointId == point.Id)
-                    .OrderByDescending(a => a.Created)
-                    .ToListAsync();
+                //List<AlarmItem> existing = await db.AlarmItem
+                //    .Where(a => a.EquipmentPointId == point.Id && a.Acked == false)
+                //    .OrderByDescending(a => a.Created)
+                //    .ToListAsync();
 
-                var active = existing.FirstOrDefault(a => a.Acked == false);
+                bool shouldCreate = !await db.AlarmItem
+                .AnyAsync(a => a.EquipmentPointId == point.Id
+                        && a.Acked == false
+                        && a.Level == level);
 
-                var shouldCreate = true;
+                //var shouldCreate = true;
 
-                if (active != null)
-                {
-                    // If there's an active non-acked alarm with same level - do not create
-                    if (active.Level == level)
-                    {
-                        shouldCreate = false;
-                    }
-                    else
-                    {
-                        // Level changed while previous alarm still active -> create new alarm
-                        shouldCreate = true;
-                    }
-                }
-                else
-                {
-                    // No active alarms - create a new one
-                    shouldCreate = true;
-                }
+                //if (existing.Any())
+                //{
+                //    // If there's an active non-acked alarm with same level - do not create
+                //    if (existing.Any(a=> a.Level == level))
+                //    {
+                //        shouldCreate = false;
+                //    }
+                //    else
+                //    {
+                //        // Level changed while previous alarm still active -> create new alarm
+                //        shouldCreate = true;
+                //    }
+                //}
+                //else
+                //{
+                //    // No active alarms - create a new one
+                //    shouldCreate = true;
+                //}
 
                 if (shouldCreate)
                 {
@@ -150,8 +153,8 @@ try
                     {   
                         AlertLevel.HiHi => $"Превышение верхней аварийной уставки (HiHi)",
                         AlertLevel.Hi => $"Превышение верхней уставки (Hi)",
-                        AlertLevel.Lo => $"Превышение нижней уставки (Lo)",
-                        AlertLevel.LoLo => $"Превышение нижней аварийной (LoLo)",
+                        //AlertLevel.Lo => $"Превышение нижней уставки (Lo)",
+                        //AlertLevel.LoLo => $"Превышение нижней аварийной (LoLo)",
                         _ => $"Авария в {point.Name}"
                     };
 

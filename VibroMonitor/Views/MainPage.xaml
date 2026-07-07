@@ -1,0 +1,420 @@
+<UserControl x:Class="VibroMonitor.Views.MainPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="clr-namespace:VibroMonitor" xmlns:viewmodels="clr-namespace:VibroMonitor.ViewModels" xmlns:models="clr-namespace:VibroMonitor.Models" d:DataContext="{d:DesignInstance Type=viewmodels:MainViewModel}"
+             d:Height="1080" d:Width="1920"
+             mc:Ignorable="d">
+
+    <!-- Keep original MainWindow layout inside this control (copied from previous MainWindow.xaml) -->
+    <Grid Margin="8">
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="260" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" RowDefinitions="Auto, *">
+            <Button Width="42"
+                    Height="42"
+                    x:Name="SettingsBtn"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,0,6,0"
+                    Cursor="Hand"
+                    FontSize="18"
+                    Grid.Row="0"
+                    Content="⚙"
+                    Command="{Binding OpenSettingsCommand}"/>
+
+            <Button Width="42"
+                    Height="42"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,0,56,0"
+                    Cursor="Hand"
+                    FontSize="18"
+                    Grid.Row="0"
+                    Content="+"
+                    Command="{Binding AddEquipmentCommand}"
+                    Visibility="{Binding IsAdminAuthenticated, Converter={StaticResource BoolToVis}}" />
+
+            <ScrollViewer Margin="0,0,0,10"
+                          Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+
+                <ItemsControl ItemsSource="{Binding EquipmentItems}">
+
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+
+                            <Grid Width="400"
+                                  Height="220"
+                                  Margin="12">
+
+                                <Border BorderBrush="{StaticResource BorderBrushModern}" BorderThickness="1" Background="{StaticResource CardBackground}">
+                                    <Grid Background="Transparent">
+
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="35"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+
+                                        <Button Grid.Row="0" Grid.RowSpan="2"
+                                                Cursor="Hand"
+                                                Background="White"
+                                                BorderThickness="1"
+                                                
+                                                Command="{Binding DataContext.OpenEquipmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+											<Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Grid>
+                                                                    <!-- Overlay for breathing effect -->
+                                                                    <Rectangle x:Name="PulseRect" Fill="Transparent" Opacity="0" IsHitTestVisible="False"
+                                                                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                                                                    <ContentPresenter />
+                                                                </Grid>
+                                                                <ControlTemplate.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding CurrentAlert}" Value="{x:Static models:AlertLevel.HiHi}"/>
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <MultiDataTrigger.EnterActions>
+                                                                            <BeginStoryboard Name="RedPulseStoryboard">
+                                                                                <Storyboard RepeatBehavior="Forever">
+                                                                                    <DoubleAnimationUsingKeyFrames Storyboard.TargetName="PulseRect" Storyboard.TargetProperty="Opacity">
+                                                                                        <EasingDoubleKeyFrame KeyTime="0:0:0" Value="0" />
+                                                                                        <EasingDoubleKeyFrame KeyTime="0:0:1" Value="0.8">
+                                                                                            <EasingDoubleKeyFrame.EasingFunction>
+                                                                                                <SineEase EasingMode="EaseInOut" />
+                                                                                            </EasingDoubleKeyFrame.EasingFunction>
+                                                                                        </EasingDoubleKeyFrame>
+                                                                                        <EasingDoubleKeyFrame KeyTime="0:0:2" Value="0">
+                                                                                            <EasingDoubleKeyFrame.EasingFunction>
+                                                                                                <SineEase EasingMode="EaseInOut" />
+                                                                                            </EasingDoubleKeyFrame.EasingFunction>
+                                                                                        </EasingDoubleKeyFrame>
+                                                                                    </DoubleAnimationUsingKeyFrames>
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </MultiDataTrigger.EnterActions>
+                                                                        <MultiDataTrigger.ExitActions>
+                                                                            <StopStoryboard BeginStoryboardName="RedPulseStoryboard" />
+                                                                        </MultiDataTrigger.ExitActions>
+                                                                        <MultiDataTrigger.Setters>
+                                                                            <Setter TargetName="PulseRect" Property="Fill" Value="Red" />
+                                                                        </MultiDataTrigger.Setters>
+                                                                    </MultiDataTrigger>
+
+                                                                    <!-- Hi (yellow breathing) -->
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding CurrentAlert}" Value="{x:Static models:AlertLevel.Hi}"/>
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <MultiDataTrigger.EnterActions>
+                                                                            <BeginStoryboard Name="YellowPulseStoryboard">
+                                                                                <Storyboard RepeatBehavior="Forever">
+                                                                                    <DoubleAnimationUsingKeyFrames Storyboard.TargetName="PulseRect" Storyboard.TargetProperty="Opacity">
+                                                                                        <EasingDoubleKeyFrame KeyTime="0:0:0" Value="0" />
+                                                                                        <EasingDoubleKeyFrame KeyTime="0:0:1" Value="0.8">
+                                                                                            <EasingDoubleKeyFrame.EasingFunction>
+                                                                                                <SineEase EasingMode="EaseInOut" />
+                                                                                            </EasingDoubleKeyFrame.EasingFunction>
+                                                                                        </EasingDoubleKeyFrame>
+                                                                                        <EasingDoubleKeyFrame KeyTime="0:0:2" Value="0">
+                                                                                            <EasingDoubleKeyFrame.EasingFunction>
+                                                                                                <SineEase EasingMode="EaseInOut" />
+                                                                                            </EasingDoubleKeyFrame.EasingFunction>
+                                                                                        </EasingDoubleKeyFrame>
+                                                                                    </DoubleAnimationUsingKeyFrames>
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </MultiDataTrigger.EnterActions>
+                                                                        <MultiDataTrigger.ExitActions>
+                                                                            <StopStoryboard BeginStoryboardName="YellowPulseStoryboard" />
+                                                                        </MultiDataTrigger.ExitActions>
+                                                                        <MultiDataTrigger.Setters>
+                                                                            <Setter TargetName="PulseRect" Property="Fill" Value="Yellow" />
+                                                                        </MultiDataTrigger.Setters>
+                                                                    </MultiDataTrigger>
+
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </Button.Style>
+                                            <Grid>
+
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="35"/>
+                                                    <RowDefinition Height="*"/>
+                                                </Grid.RowDefinitions>
+
+                                                <TextBlock Grid.Row="0"
+                                                           Text="{Binding Name}"
+														   Margin="10,0,10,0"
+                                                           FontSize="18"
+                                                           FontWeight="SemiBold"
+														   Foreground="Black"
+                                                           HorizontalAlignment="Left"
+                                                           VerticalAlignment="Center"/>
+
+                                                <TextBlock Grid.Row="0"
+                                                           Text="{Binding CurrentAlert}"
+                                                           FontSize="12"
+                                                           FontWeight="Bold"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,10,0"
+                                                           Background="#80FFFFFF"
+                                                           Padding="6,2"
+                                                           Foreground="Black"/>
+
+                                                <Border Grid.Row="1"
+                                                        Margin="10"
+                                                        BorderBrush="Black"
+                                                        BorderThickness="3" MinHeight="150" MinWidth="350">
+
+                                                    <Image Source="{Binding ImageData, Converter={StaticResource ByteArrayToImageConverter}}"
+                                                           Stretch="Uniform" MaxHeight="140" MaxWidth="340" MinWidth="100" MinHeight="100"/>
+                                                </Border>
+
+                                            </Grid>
+                                        </Button>
+
+                                        <StackPanel Grid.Row="0" Grid.RowSpan="2" 
+                                                    Orientation="Vertical"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Margin="8"
+                                                    x:Name="ActionButtons"
+                                                    Opacity="0">
+
+                                            <Button Width="32" Height="32" Margin="0,0,0,4"
+                                                     Cursor="Hand"
+                                                     Background="#2196F3"
+                                                     Foreground="White"
+                                                     FontSize="14"
+                                                     FontWeight="Bold"
+                                                     Content="✎"
+                                                     Command="{Binding DataContext.EditEquipmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                     CommandParameter="{Binding}"
+                                                     Visibility="{Binding DataContext.IsAdminAuthenticated, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVis}}"/>
+
+                                            <Button Width="32" Height="32"
+                                                     Cursor="Hand"
+                                                     Background="#f44336"
+                                                     Foreground="White"
+                                                     FontSize="14"
+                                                     FontWeight="Bold"
+                                                     Content="✕"
+                                                     Command="{Binding DataContext.RemoveEquipmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                     CommandParameter="{Binding}"
+                                                     Visibility="{Binding DataContext.IsAdminAuthenticated, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVis}}"/>
+
+                                        </StackPanel>
+
+                                    </Grid>
+                                </Border>
+
+                                <Grid.Triggers>
+                                    <EventTrigger RoutedEvent="MouseEnter">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="ActionButtons" 
+                                                                 Storyboard.TargetProperty="Opacity"
+                                                                 To="1" Duration="0:0:0.2"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                    <EventTrigger RoutedEvent="MouseLeave">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="ActionButtons" 
+                                                                 Storyboard.TargetProperty="Opacity"
+                                                                 To="0" Duration="0:0:0.2"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Grid.Triggers>
+
+                            </Grid>
+
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+
+                </ItemsControl>
+
+            </ScrollViewer>
+
+        </Grid>
+
+        <Border Grid.Row="1"
+                BorderBrush="{StaticResource BorderBrushModern}"
+                BorderThickness="1"
+                Background="{StaticResource CardBackground}">
+
+            <Grid>
+
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="40"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0"
+                      Background="{StaticResource WindowBackground}">
+
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*"/>
+                        <ColumnDefinition Width="1*"/>
+                        <ColumnDefinition Width="1.5*"/>
+                        <ColumnDefinition Width="1.5*"/>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="140"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="Сообщение"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="10,0"/>
+
+                    <TextBlock Grid.Column="1"
+                               Text="Статус"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="10,0"/>
+
+                    <TextBlock Grid.Column="2"
+                               Text="Время появления"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="10,0"/>
+
+                    <TextBlock Grid.Column="3"
+                               Text="Время квитирования"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="10,0"/>
+
+                    <TextBlock Grid.Column="4"
+                               Text="Датчик"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="10,0"/>
+					
+				    <Button Grid.Column="5"
+                            Width="120"
+                            Height="32"
+                            Content="Квитировать все"
+                            Command="{Binding AckAllCommand}"
+                           />
+
+                </Grid>
+
+                <ScrollViewer Grid.Row="1"
+                              VerticalScrollBarVisibility="Auto">
+
+                    <ItemsControl ItemsSource="{Binding AlarmItems}">
+
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+
+                                        <Border BorderBrush="{StaticResource BorderBrushModern}"
+                                        BorderThickness="0,0,0,1">
+                                    <Border.Style>
+											<Style TargetType="Border">
+												<Setter Property="Background" Value="Transparent" />
+												<Style.Triggers>
+													<DataTrigger Binding="{Binding Level}" Value="{x:Static models:AlertLevel.HiHi}">
+														<Setter Property="Background" Value="Red" />
+													</DataTrigger>
+													<DataTrigger Binding="{Binding Level}" Value="{x:Static models:AlertLevel.LoLo}">
+														<Setter Property="Background" Value="Red" />
+													</DataTrigger>
+													<DataTrigger Binding="{Binding Level}" Value="{x:Static models:AlertLevel.Hi}">
+														<Setter Property="Background" Value="Yellow" />
+													</DataTrigger>
+													<DataTrigger Binding="{Binding Level}" Value="{x:Static models:AlertLevel.Lo}">
+														<Setter Property="Background" Value="Yellow" />
+													</DataTrigger>
+												</Style.Triggers>
+											</Style>
+										</Border.Style>
+
+                                    <Grid Height="48">
+
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="3*"/>
+                                            <ColumnDefinition Width="1*"/>
+                                            <ColumnDefinition Width="1.5*"/>
+                                            <ColumnDefinition Width="1.5*"/>
+                                            <ColumnDefinition Width="2*"/>
+                                            <ColumnDefinition Width="140"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding Message}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0"
+                                                   TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding Status}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0"/>
+
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding CreatedLocal, StringFormat={}{0:dd.MM.yyyy HH:mm:ss}}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0"/>
+
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{Binding AckedTimeDisplay}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0"/>
+
+                                        <TextBlock Grid.Column="4"
+                                                   Text="{Binding Sensor}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0"/>
+
+                                        <Button Grid.Column="5"
+                                        Width="120"
+                                        Height="32"
+                                        Content="Квитировать"
+                                        Visibility="{Binding ShowAckButton}"
+                                        Command="{Binding DataContext.AckAlarmCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"/>
+                                    </Grid>
+
+                                </Border>
+
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+
+                    </ItemsControl>
+
+                </ScrollViewer>
+
+            </Grid>
+
+        </Border>
+
+    </Grid>
+
+</UserControl>

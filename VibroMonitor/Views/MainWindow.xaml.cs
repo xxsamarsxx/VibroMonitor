@@ -6,9 +6,11 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
 using System.Windows.Shapes;
+using System.Diagnostics;
 using VibroMonitor.ViewModels;
+using VibroMonitor.Services;
+using VibroMonitor.Views;
 
 namespace VibroMonitor.Views;
 
@@ -17,37 +19,59 @@ namespace VibroMonitor.Views;
 /// </summary>
 public partial class MainWindow : Window
 {
-    public MainWindow(MainViewModel vm)
+    private readonly INavigationService _navigationService;
+    private readonly IServiceProvider _services;
+
+    public MainWindow(MainViewModel vm, INavigationService navigationService, IServiceProvider services)
     {
         InitializeComponent();
-        DataContext = vm;
+        _navigationService = navigationService;
+        _services = services;
 
-        // initialize async data loading
-        _ = vm.InitializeAsync();
-    }
+        try
+        {
+            Debug.WriteLine("[MainWindow] Initializing...");
 
-    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
-    {
-        var admin = App.Services?.GetService(typeof(VibroMonitor.Services.AdminService)) as VibroMonitor.Services.AdminService;
-        if (admin != null && admin.IsAuthenticated)
-        {
-            SettingsBtn.Visibility = Visibility.Visible; // Show settings button if authenticated
-        }
-        else
-        {
-            SettingsBtn.Visibility = Visibility.Collapsed; // Hide settings button if not authenticated
-        }
-    }
+            // Set DataContext to MainViewModel for bindings
+            DataContext = vm;
+            Debug.WriteLine("[MainWindow] DataContext set to MainViewModel");
 
-    private void OnEquipmentClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        // Determine the data context of the clicked item
-        if (sender is FrameworkElement fe && fe.DataContext is VibroMonitor.Models.EquipmentItem item)
-        {
-            if (DataContext is VibroMonitor.ViewModels.MainViewModel vm)
+            // navigate to main page view resolved from DI
+            var page = services.GetService(typeof(MainPage)) as MainPage;
+            if (page != null)
             {
-                _ = vm.OpenEquipmentCommand.ExecuteAsync(item);
+                Debug.WriteLine("[MainWindow] MainPage resolved from DI");
+                _navigationService.Navigate(page);
+                vm.CurrentView = _navigationService.CurrentView;
+                Debug.WriteLine($"[MainWindow] NavigationService.CurrentView = {_navigationService.CurrentView?.GetType().Name}");
+                Debug.WriteLine($"[MainWindow] vm.CurrentView = {vm.CurrentView?.GetType().Name}");
             }
+            else
+            {
+                Debug.WriteLine("[MainWindow] MainPage NOT found in DI!");
+            }
+
+            // subscribe to navigation changes - binding will update automatically through VM property
+            if (_navigationService is NavigationService ns)
+            {
+                ns.Navigated += () => 
+                { 
+                    Debug.WriteLine("[MainWindow] Navigation event received");
+                    // VM subscription will handle this
+                };
+            }
+
+            // initialize data in VM
+            Debug.WriteLine("[MainWindow] Calling vm.InitializeAsync()");
+            _ = vm.InitializeAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Error in MainWindow constructor: {ex}");
+            MessageBox.Show($"Error initializing MainWindow: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
+
 }
+
+

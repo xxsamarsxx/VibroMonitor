@@ -1,47 +1,54 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using System.Windows;
-using System.Linq;
-using VibroMonitor.Services;
-using VibroMonitor.Models;
-using VibroMonitor.Views;
-using VibroMonitor.Data;
 using Microsoft.EntityFrameworkCore;
-using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
-using Microsoft.Win32;
+using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using VibroMonitor.Data;
+using VibroMonitor.Models;
+using VibroMonitor.Services;
+using VibroMonitor.Views;
 
 namespace VibroMonitor.ViewModels;
 
 public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
 {
     private readonly MqttService _mqttService;
-    private readonly AppDbContext _db;
+    private AppDbContext _db;
+    private AppDbContext _alarmsContext;
+    private readonly IDbContextFactory<AppDbContext> _factory;
     private readonly VibroMonitor.Services.AdminService _adminService;
+    private readonly ILogger<EquipmentDetailsViewModel> _logger;
     private CancellationTokenSource? _refreshCancellation;
 
-    public EquipmentItem Equipment { get; }
-
+    [ObservableProperty]
+    private EquipmentItem _equipment;
+        
     [ObservableProperty]
     private bool isEditMode;
 
     [ObservableProperty]
     private EquipmentPoint? selectedPoint;
 
-    public EquipmentDetailsViewModel(EquipmentItem equipment, MqttService mqttService, AppDbContext db, VibroMonitor.Services.AdminService adminService)
+    public EquipmentDetailsViewModel(EquipmentItem equipment, MqttService mqttService, IDbContextFactory<AppDbContext> factory, VibroMonitor.Services.AdminService adminService, ILogger<EquipmentDetailsViewModel> logger)
     {
+        _logger = logger;
         Equipment = equipment;
         _mqttService = mqttService;
-        _db = db;
+        _factory = factory;
         _adminService = adminService;
 
+        _ = InitializeAsync();
         _mqttService.MessageReceived += OnMessageReceived;
 
         // ensure points loaded from db
-        _ = InitializeAsync();
         _adminService.AuthChanged += (ok) => OnPropertyChanged(nameof(IsAdminAuthenticated));
     }
 
@@ -49,6 +56,8 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
 
     private async Task InitializeAsync()
     {
+        _db = await _factory.CreateDbContextAsync();
+        _alarmsContext = await _factory.CreateDbContextAsync();
         await SubscribePointsAsync();
         StartAlarmRefreshLoop();
     }
@@ -87,7 +96,7 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var alarms = await _db.AlarmItem
+            var alarms = await _alarmsContext.AlarmItem
                 .Where(a => a.EquipmentPointId.HasValue && 
                             Equipment.Points.Select(p => p.Id).Contains(a.EquipmentPointId.Value))
                 .OrderByDescending(a => a.Created)
@@ -180,14 +189,29 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
             X = x - 7,
             Y = y - 7,
             Unit = "мм/с",
-            Value = 0
+            Value = 0,
+            EquipmentItemId = Equipment.Id
         };
 
+        await _db.EquipmentPoints.AddAsync(pt);
+        await _db.SaveChangesAsync();
 
-        Equipment.Points.Add(pt);
-        _db.EquipmentPoints.Add(pt);
+        _db.EquipmentItems.Update(Equipment);
+
+
+        //_db.EquipmentPoints.Add(pt);
         // open editor dialog(synchronous) to allow user to adjust point
-        await EditPoint(pt);
+
+        var vm = new EditPointViewModel(pt, _factory, true);
+
+        var window = new EditPointWindow()
+        {
+            DataContext = vm
+        };
+
+        var res = window.ShowDialog();
+        Equipment.Points.Add(pt);
+
         try
         {
             await _db.SaveChangesAsync();
@@ -196,6 +220,19 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
         {
             MessageBox.Show($"Ошибка при добавлении точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+
+        try
+        {
+            Equipment = await _db.EquipmentItems.Include(e => e.Points).FirstAsync(e => e.Id == Equipment.Id);
+            await SubscribePointsAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Ошибка при подписке на точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+
+
     }
 
     [RelayCommand]
@@ -237,7 +274,7 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task EditPoint(EquipmentPoint point)
     {
-        var vm = new EditPointViewModel(point, _db);
+        var vm = new EditPointViewModel(point, _factory);
 
         var window = new EditPointWindow()
         {
@@ -375,7 +412,7 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
                 .ToListAsync();
 
             var data = history
-                .Select(h => (time: (long)(h.Time.ToUniversalTime() - new DateTime(1970, 1, 1)).TotalMilliseconds, value: h.Value))
+                .Select(h => (time: (long)(h.Time.ToLocalTime() - new DateTime(1970, 1, 1)).TotalMilliseconds, value: h.Value))
                 .ToList();
 
             var window = new Views.HighChartWindow(point.Name, data, point.Hi == 0 ? (double?)null : point.Hi, point.HiHi == 0 ? (double?)null : point.HiHi);

@@ -96,7 +96,7 @@ namespace VibroMonitor.Views
                     await Task.Delay(300);
                     try
                     {
-                        var res = await webview.ExecuteScriptAsync("(function(){ if(window.Highcharts) return 'ok'; var e=document.getElementById('err'); return e?e.textContent:''; })();");
+                        var res = await webview.ExecuteScriptAsync("(function(){ if(window.Highcharts || document.querySelector(\"#container > div\").innerHTML == 'Нет данных за выбранный период') return 'ok'; var e=document.getElementById('err'); return e?e.textContent:''; })();");
                         if (!string.IsNullOrWhiteSpace(res) && res != "null" && res != "\"\"")
                         {
                             var txt = res.Trim();
@@ -188,8 +188,9 @@ namespace VibroMonitor.Views
 
             // use serialized title as JS string
             var titleJson = System.Text.Json.JsonSerializer.Serialize(title);
-            // Tooltip: show 'sensor name: value'
-            sb.AppendLine("    function initChart(){ try{ Highcharts.stockChart('container',  { chart:{height:'55%'},rangeSelector:{selected:1}, title:{ text: " + titleJson + " }, yAxis: { opposite: false, min: " + desiredMinJs + ", max: " + desiredMaxJs + ", plotLines: [" + plotLines.ToString() + "] }, tooltip: { formatter: function() { return this.series.name + ': ' + Highcharts.numberFormat(this.y, 2); } }, series:[{ name:" + titleJson + ", data:data }] }); }catch(e){console.error(e); document.getElementById('err').textContent='JS error: '+e.message;} }");
+            // Tooltip: show time, sensor name, and value
+            // Custom range selector buttons: 1час, 12часов, 1день, 1неделя, 1месяц, 3месяца
+            sb.AppendLine("    function initChart(){ try{ Highcharts.stockChart('container',  { chart:{height:'55%'},rangeSelector:{buttons:[{type:'hour',count:1,text:'1ч'},{type:'hour',count:12,text:'12ч'},{type:'day',count:1,text:'1д'},{type:'week',count:1,text:'1нед'},{type:'month',count:1,text:'1мес'},{type:'month',count:3,text:'3мес'}],selected:2}, title:{ text: " + titleJson + " }, yAxis: { opposite: false, min: " + desiredMinJs + ", max: " + desiredMaxJs + ", plotLines: [" + plotLines.ToString() + "] }, xAxis: { ordinal: false }, tooltip: { formatter: function() { return '<b>' + Highcharts.dateFormat('%d.%m.%Y %H:%M:%S', this.x) + '</b><br/>' + this.series.name + ': ' + Highcharts.numberFormat(this.y, 2); } }, series:[{ name:" + titleJson + ", data:data, gapSize: 3600000, connectNulls: false }] }); }catch(e){console.error(e); document.getElementById('err').textContent='JS error: '+e.message;} }");
             // If a local highstock.js is present in the application folder, it will be injected inline.
             var localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? string.Empty, "highstock.js");
             if (File.Exists(localPath))

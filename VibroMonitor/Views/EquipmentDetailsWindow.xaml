@@ -135,7 +135,7 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <Grid ColumnDefinitions="*, Auto, Auto">
+                    <Grid ColumnDefinitions="*, *, *">
                         <ToggleButton Width="40"
                           Height="40"
                           HorizontalAlignment="Right"

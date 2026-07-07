@@ -1,16 +1,17 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
-using System.Text;
-using System.Windows;
-using VibroMonitor.Models;
-using Microsoft.Win32;
-using System.IO;
-using VibroMonitor.Data;
-using System.Linq;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using VibroMonitor.Data;
+using VibroMonitor.Models;
 
 namespace VibroMonitor.ViewModels
 {
@@ -27,12 +28,15 @@ namespace VibroMonitor.ViewModels
 
         private EquipmentItem? _equipment;
         private Action? _onSaved;
-    private readonly AppDbContext? _db;
 
-    public EditEquipmentViewModel(AppDbContext? db = null)
-    {
-        _db = db;
-    }
+        private readonly IDbContextFactory<AppDbContext> _factory;
+        private readonly AppDbContext? _db;
+
+        public EditEquipmentViewModel(IDbContextFactory<AppDbContext> factory)
+        {
+            _factory = factory;
+            _db = _factory.CreateDbContext();
+        }
 
         public EditEquipmentViewModel() { }
 
