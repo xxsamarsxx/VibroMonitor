@@ -33,6 +33,7 @@ public class AppDbContext : DbContext
             b.Property(x => x.Value);
             b.Property(x => x.Time);
             b.Property(x => x.EquipmentPointId);
+            b.HasIndex(x => x.EquipmentPointId);
         });
 
         modelBuilder.Entity<EquipmentImage>(b =>

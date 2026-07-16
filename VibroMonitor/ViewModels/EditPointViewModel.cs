@@ -1,9 +1,8 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.EntityFrameworkCore;
 using System.Windows;
-using VibroMonitor.Data;
 using VibroMonitor.Models;
+using VibroMonitor.Services;
 
 namespace VibroMonitor.ViewModels;
 
@@ -11,17 +10,14 @@ public partial class EditPointViewModel : ObservableObject
 {
     public EquipmentPoint Point { get; }
 
-    private AppDbContext _context;
-    private readonly IDbContextFactory<AppDbContext> _factory;
+    private readonly DatabaseService _databaseService;
     private readonly bool _isNew;
 
-    public EditPointViewModel(EquipmentPoint point, IDbContextFactory<AppDbContext> factory, bool isNew = false)
+    public EditPointViewModel(EquipmentPoint point, DatabaseService databaseService, bool isNew = false)
     {
-        
-        _factory = factory;
-        _context = factory.CreateDbContext();
-        _isNew = false;
-        Point = _context.EquipmentPoints.First(p => p.Id == point.Id);
+        _databaseService = databaseService;
+        _isNew = isNew;
+        Point = point;
     }
 
     [RelayCommand]
@@ -32,8 +28,15 @@ public partial class EditPointViewModel : ObservableObject
             return;
         }
 
-        await _context.SaveChangesAsync();
-        CloseWindow(true);
+        try
+        {
+            await _databaseService.UpdatePoint(Point);
+            CloseWindow(true);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Ошибка при сохранении: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     [RelayCommand]

@@ -41,6 +41,11 @@ namespace VibroMonitor
                     services.AddDbContextFactory<AppDbContext>(opts =>
                         opts.UseNpgsql(hostContext.Configuration.GetConnectionString("Default")));
 
+                    // Добавляем DatabaseService как Singleton - он безопасен для многопоточности
+                    services.AddSingleton<DatabaseService>();
+                    services.AddSingleton<AlarmsService>();
+                    services.AddSingleton<EquipmentService>();
+
                     services.AddSingleton(hostContext.Configuration);
                     services.AddSingleton<MqttService>();
                     services.AddSingleton<VibroMonitor.Services.AdminService>();

@@ -21,10 +21,9 @@ namespace VibroMonitor.ViewModels;
 public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
 {
     private readonly MqttService _mqttService;
-    private AppDbContext _db;
-    private AppDbContext _alarmsContext;
-    private readonly IDbContextFactory<AppDbContext> _factory;
-    private readonly VibroMonitor.Services.AdminService _adminService;
+    private readonly DatabaseService _db;
+    private readonly AdminService _adminService;
+    private readonly AlarmsService _alarmsService;
     private readonly ILogger<EquipmentDetailsViewModel> _logger;
     private CancellationTokenSource? _refreshCancellation;
 
@@ -37,13 +36,14 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private EquipmentPoint? selectedPoint;
 
-    public EquipmentDetailsViewModel(EquipmentItem equipment, MqttService mqttService, IDbContextFactory<AppDbContext> factory, VibroMonitor.Services.AdminService adminService, ILogger<EquipmentDetailsViewModel> logger)
+    public EquipmentDetailsViewModel(EquipmentItem equipment, AlarmsService alarmsService, MqttService mqttService, DatabaseService databaseService, VibroMonitor.Services.AdminService adminService, ILogger<EquipmentDetailsViewModel> logger)
     {
         _logger = logger;
         Equipment = equipment;
         _mqttService = mqttService;
-        _factory = factory;
+        _db = databaseService;
         _adminService = adminService;
+        _alarmsService = alarmsService;
 
         _ = InitializeAsync();
         _mqttService.MessageReceived += OnMessageReceived;
@@ -56,8 +56,6 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
 
     private async Task InitializeAsync()
     {
-        _db = await _factory.CreateDbContextAsync();
-        _alarmsContext = await _factory.CreateDbContextAsync();
         await SubscribePointsAsync();
         StartAlarmRefreshLoop();
     }
@@ -96,12 +94,13 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var alarms = await _alarmsContext.AlarmItem
-                .Where(a => a.EquipmentPointId.HasValue && 
-                            Equipment.Points.Select(p => p.Id).Contains(a.EquipmentPointId.Value))
-                .OrderByDescending(a => a.Created)
-                .Take(100)
-                .ToListAsync();
+            // Запрашиваем список тревог через Execute, передавая фунцию с одним параметром AppDbContext
+            var alarms = await _alarmsService.Execute(db => db.AlarmItem.AsNoTracking()
+                    .Where(x => x.EquipmentPoint!.EquipmentItemId == Equipment.Id)
+                    .OrderByDescending(x => x.Created)
+                    .Take(100)
+                    .ToListAsync()
+                );
 
             Application.Current.Dispatcher.Invoke(() =>
             {
@@ -120,11 +119,18 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _refreshCancellation?.Cancel();
-        _refreshCancellation?.Dispose();
-        _mqttService.MessageReceived -= OnMessageReceived;
-        _adminService.AuthChanged -= (ok) => OnPropertyChanged(nameof(IsAdminAuthenticated));
-        GC.SuppressFinalize(this);
+        try
+        {
+            _refreshCancellation?.Cancel();
+            _refreshCancellation?.Dispose();
+            _mqttService.MessageReceived -= OnMessageReceived;
+            _adminService.AuthChanged -= (ok) => OnPropertyChanged(nameof(IsAdminAuthenticated));
+            GC.SuppressFinalize(this);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError($"Error disposing equipmentDetailView: {ex.Message}");
+        }
     }
 
     private async Task SubscribePointsAsync()
@@ -161,10 +167,11 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
         if (item == null) return;
         try
         {
+            await _db.AcknowledgeAlarm(item.Id);
+            // Обновляем локальный объект
             item.Status = "Квитировано";
             item.Acked = true;
             item.AckedTime = DateTime.UtcNow;
-            await _db.SaveChangesAsync();
         }
         catch (Exception ex)
         {
@@ -193,53 +200,38 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
             EquipmentItemId = Equipment.Id
         };
 
-        await _db.EquipmentPoints.AddAsync(pt);
-        await _db.SaveChangesAsync();
-
-        //_db.EquipmentItems.Update(Equipment);
-
-
-        //_db.EquipmentPoints.Add(pt);
-        // open editor dialog(synchronous) to allow user to adjust point
-
-        var vm = new EditPointViewModel(pt, _factory, true);
-
-        var window = new EditPointWindow()
-        {
-            DataContext = vm
-        };
-
-        var res = window.ShowDialog();
-
-        //try
-        //{
-        //    await _db.SaveChangesAsync();
-        //}
-        //catch (Exception ex)
-        //{
-        //    MessageBox.Show($"Ошибка при добавлении точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
-        //}
-
         try
         {
+            // Создаём точку в БД
+            pt = await _db.CreatePoint(pt);
 
-            var a = await _db.EquipmentItems
-                .AsNoTracking()
-                .Include(x => x.Points)
-                .Include(x => x.Alarms)
-                .FirstOrDefaultAsync(x => x.Id == Equipment.Id);
+            // Открываем окно редактирования
+            var vm = new EditPointViewModel(pt, _db, true);
 
-            Equipment.Points = a.Points;
-            OnPropertyChanged(nameof(Equipment));
-            await SubscribePointsAsync();
+            var window = new EditPointWindow()
+            {
+                DataContext = vm
+            };
+
+            bool? res = window.ShowDialog();
+
+            if(!res ?? false)
+            {
+                await _db.DeletePoint(vm.Point.Id);
+            }
+
+            // Перезагружаем оборудование со всеми обновлёнными данными
+            var updated = await _db.GetEquipmentWithDetails(Equipment.Id);
+            if (updated != null)
+            {
+                Equipment = updated;
+                await SubscribePointsAsync();
+            }
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Ошибка при подписке на точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Ошибка при добавлении точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
         }
-
-
-
     }
 
     [RelayCommand]
@@ -266,11 +258,10 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
             if (!ok) return;
         }
 
-        Equipment.Points.Remove(point);
-        _db.EquipmentPoints.Remove(point);
         try
         {
-            await _db.SaveChangesAsync();
+            Equipment.Points.Remove(point);
+            await _db.DeletePoint(point.Id);
         }
         catch (Exception ex)
         {
@@ -281,30 +272,28 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task EditPoint(EquipmentPoint point)
     {
-        var vm = new EditPointViewModel(point, _factory);
-
-        var window = new EditPointWindow()
-        {
-            DataContext = vm
-        };
-
-       window.ShowDialog();
-
         try
         {
-            var a = await _db.EquipmentItems
-                .AsNoTracking()
-                .Include(x => x.Points)
-                .Include(x => x.Alarms)
-                .FirstOrDefaultAsync(x => x.Id == Equipment.Id);
+            var vm = new EditPointViewModel(point, _db);
 
-            Equipment.Points = a.Points;
-            OnPropertyChanged(nameof(Equipment));
-            await SubscribePointsAsync();
+            var window = new EditPointWindow()
+            {
+                DataContext = vm
+            };
+
+            window.ShowDialog();
+
+            // Перезагружаем оборудование со всеми обновлёнными данными
+            var updated = await _db.GetEquipmentWithDetails(Equipment.Id);
+            if (updated != null)
+            {
+                Equipment = updated;
+                await SubscribePointsAsync();
+            }
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Ошибка при подписке на точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Ошибка при редактировании точки: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -336,10 +325,12 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
             // fetch history for all points of this equipment
             var pointIds = Equipment.Points.Select(p => p.Id).ToArray();
 
-            var histories = await _db.PointHistory
-                .Where(h => pointIds.Contains(h.EquipmentPointId) && h.Time >= fromUtc && h.Time <= toUtc)
-                .OrderBy(h => h.Time)
-                .ToListAsync();
+            var histories = new List<PointHistory>();
+            foreach (var pointId in pointIds)
+            {
+                var pointHistories = await _db.GetPointHistory(pointId, fromUtc, toUtc);
+                histories.AddRange(pointHistories);
+            }
 
             if (histories.Count == 0)
             {
@@ -421,10 +412,7 @@ public partial class EquipmentDetailsViewModel : ObservableObject, IDisposable
         {
             // load last 24 hours of data (UTC)
             var from = DateTime.UtcNow.AddDays(-360);
-            var history = await _db.PointHistory
-                .Where(h => h.EquipmentPointId == point.Id && h.Time >= from)
-                .OrderBy(h => h.Time)
-                .ToListAsync();
+            var history = await _db.GetPointHistory(point.Id, from, DateTime.UtcNow);
 
             var data = history
                 .Select(h => (time: (long)(h.Time.ToLocalTime() - new DateTime(1970, 1, 1)).TotalMilliseconds, value: h.Value))

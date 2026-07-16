@@ -1,6 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -12,6 +11,7 @@ using System.Text;
 using System.Windows;
 using VibroMonitor.Data;
 using VibroMonitor.Models;
+using VibroMonitor.Services;
 
 namespace VibroMonitor.ViewModels
 {
@@ -29,13 +29,11 @@ namespace VibroMonitor.ViewModels
         private EquipmentItem? _equipment;
         private Action? _onSaved;
 
-        private readonly IDbContextFactory<AppDbContext> _factory;
-        private readonly AppDbContext? _db;
+        private readonly DatabaseService _databaseService;
 
-        public EditEquipmentViewModel(IDbContextFactory<AppDbContext> factory)
+        public EditEquipmentViewModel(DatabaseService databaseService)
         {
-            _factory = factory;
-            _db = _factory.CreateDbContext();
+            _databaseService = databaseService;
         }
 
         public EditEquipmentViewModel() { }
@@ -96,13 +94,13 @@ namespace VibroMonitor.ViewModels
             if (_equipment != null)
             {
                 _equipment.Name = this.Name;
-                if (_db != null)
+
+                try
                 {
                     // ensure equipment persisted to get Id
                     if (_equipment.Id == 0)
                     {
-                        _db.EquipmentItems.Add(_equipment);
-                        await _db.SaveChangesAsync();
+                        _equipment = await _databaseService.CreateEquipment(_equipment);
                     }
 
                     // if a file was selected, save images
@@ -112,37 +110,40 @@ namespace VibroMonitor.ViewModels
                         {
                             var bytes = File.ReadAllBytes(_selectedFilePath);
 
-                var existingImages = _db.EquipmentImages.Where(i => i.EquipmentItemId == _equipment.Id).ToList();
-                foreach (var ex in existingImages)
-                    _db.EquipmentImages.Remove(ex);
+                            // Delete existing images
+                            await _databaseService.DeleteEquipmentImages(_equipment.Id);
 
-                var imgRec = new EquipmentImage
-                {
-                    EquipmentItemId = _equipment.Id,
-                    Data = bytes,
-                    MimeType = System.Net.Mime.MediaTypeNames.Image.Jpeg,
-                    FileName = Path.GetFileName(_selectedFilePath),
-                    IsThumbnail = false,
-                    CreatedAt = DateTime.UtcNow
-                };
+                            var imgRec = new EquipmentImage
+                            {
+                                EquipmentItemId = _equipment.Id,
+                                Data = bytes,
+                                MimeType = System.Net.Mime.MediaTypeNames.Image.Jpeg,
+                                FileName = Path.GetFileName(_selectedFilePath),
+                                IsThumbnail = false,
+                                CreatedAt = DateTime.UtcNow
+                            };
 
-                _db.EquipmentImages.Add(imgRec);
-                await _db.SaveChangesAsync();
+                            await _databaseService.AddEquipmentImage(imgRec);
 
-                // update in-memory navigation so UI can show image immediately
-                try
-                {
-                    // clear existing images in-memory
-                    _equipment.Images.Clear();
-                    _equipment.Images.Add(imgRec);
-                }
-                catch { }
+                            // update in-memory navigation so UI can show image immediately
+                            try
+                            {
+                                // clear existing images in-memory
+                                _equipment.Images.Clear();
+                                _equipment.Images.Add(imgRec);
+                            }
+                            catch { }
                         }
                         catch (Exception ex)
                         {
                             MessageBox.Show($"Ошибка при сохранении изображения: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
                         }
                     }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Ошибка при сохранении оборудования: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
                 }
             }
 

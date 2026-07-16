@@ -35,7 +35,11 @@ try
         .UseSerilog()
         .ConfigureServices((hostContext, services) =>
         {
+#if DEBUG
+            var conn = hostContext.Configuration.GetConnectionString("Default");
+#else
             var conn = hostContext.Configuration.GetConnectionString("Server");
+#endif
             _mqttPort = hostContext.Configuration.GetSection("Mqtt").GetValue<int>("Port");
             services.AddDbContext<AppDbContext>(opt => opt.UseNpgsql(conn));
         })
@@ -49,7 +53,7 @@ try
     try
     {
         var dbInit = services.GetRequiredService<AppDbContext>();
-        dbInit.Database.Migrate();
+        dbInit.Database.EnsureCreated();
         logger.LogInformation("Database initialized / migrations applied.");
     }
     catch (Exception ex)
@@ -160,7 +164,7 @@ try
 
                     var alarm = new AlarmItem
                     {
-                        Message = $"{alarmText} {point.Value} (HiHi={point.HiHi}, Hi={point.Hi}, Lo={point.Lo}, LoLo={point.LoLo})",
+                        Message = $"{alarmText} {point.Value}",
                         Status = "Активно",
                         Created = DateTime.UtcNow,
                         Acked = false,

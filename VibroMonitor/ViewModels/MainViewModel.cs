@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -18,36 +20,37 @@ namespace VibroMonitor.ViewModels
 {
     public partial class MainViewModel : ObservableObject
     {
-        private readonly AppDbContext _db;
-        private readonly AppDbContext _alarmsContext;
-        private readonly IDbContextFactory<AppDbContext> _factory;
-
+        private readonly DatabaseService _databaseService;
         private readonly MqttService _mqttService;
         private readonly AdminService _adminService;
+        private readonly AlarmsService _alarmsService;
+        private readonly EquipmentService _equipmentService;
         private readonly INavigationService _navigationService;
         private readonly IServiceProvider _serviceProvider;
 
         private readonly ILogger<EquipmentDetailsViewModel> _logger;
 
         [ObservableProperty]
-        private ObservableCollection<EquipmentItem> equipmentItems = new();
+        private List<EquipmentItem> _equipmentItems = new();
 
-        [ObservableProperty]
-        private ObservableCollection<AlarmItem> alarmItems = new();
+        public ObservableCollection<AlarmItem> AlarmItems { get; } = new();
 
         [ObservableProperty]
         private object? currentView;
 
-        public MainViewModel(IDbContextFactory<AppDbContext> factory, MqttService mqttService, AdminService adminService, INavigationService navigationService, IServiceProvider serviceProvider, ILogger<EquipmentDetailsViewModel> logger)
+        public MainViewModel(DatabaseService databaseService,AlarmsService alarmsService, EquipmentService equipmentService, MqttService mqttService, AdminService adminService, INavigationService navigationService, IServiceProvider serviceProvider, ILogger<EquipmentDetailsViewModel> logger)
         {
             _logger = logger;
-            _factory = factory;
-            _db = _factory.CreateDbContext();
-            _alarmsContext = _factory.CreateDbContext();
+            _databaseService = databaseService;
             _mqttService = mqttService;
             _adminService = adminService;
             _navigationService = navigationService;
             _serviceProvider = serviceProvider;
+            _alarmsService = alarmsService;
+            _equipmentService = equipmentService;
+
+            AlarmItems = alarmsService.Alarms;
+            //alarmsService.Alarms.CollectionChanged += Alarms_CollectionChanged;
 
             _mqttService.MessageReceived += OnMessageReceived;
             // show settings button when admin authenticated
@@ -60,9 +63,24 @@ namespace VibroMonitor.ViewModels
             }
         }
 
-        private void OnNavigated()
+        private async void OnNavigated()
         {
             System.Diagnostics.Debug.WriteLine($"[MainViewModel] OnNavigated called, CurrentView = {_navigationService.CurrentView?.GetType().Name}");
+            if (_navigationService.CurrentView is MainPage)
+            {
+                EquipmentItems = _equipmentService.EquipmentItems.ToList();
+                foreach (var it in EquipmentItems)
+                {
+                    foreach (var p in it.Points)
+                    {
+                        if (!string.IsNullOrWhiteSpace(p.MqttTopic))
+                            await _mqttService.Subscribe(p.MqttTopic);
+                    }
+                }
+            }
+                
+
+
             CurrentView = _navigationService.CurrentView;
             System.Diagnostics.Debug.WriteLine($"[MainViewModel] CurrentView property set to {CurrentView?.GetType().Name}");
         }
@@ -119,18 +137,22 @@ namespace VibroMonitor.ViewModels
         {
             try
             {
-                // load equipment and their points from DB
-                var items = await _db.EquipmentItems.Include(x => x.Points).Include(x => x.Images).ToListAsync();
-                System.Diagnostics.Debug.WriteLine($"[MainViewModel.InitializeAsync] Loaded {items.Count} equipment items from DB");
+                // load equipment and their points from DB (without heavy images)
+                var items = await _databaseService.GetAllEquipmentWithDetails();
+                _logger.LogInformation($"[MainViewModel.InitializeAsync] Loaded {items.Count} equipment items from DB");
 
-                EquipmentItems.Clear();
-                foreach (var it in items)
-                {
-                    EquipmentItems.Add(it);
-                    System.Diagnostics.Debug.WriteLine($"[MainViewModel.InitializeAsync] Added equipment: {it.Name}");
-                }
+
+                //EquipmentItems.Clear();
+                //foreach (var it in items)
+                //{
+                //    EquipmentItems.Add(it);
+                //    _logger.LogDebug($"[MainViewModel.InitializeAsync] Added equipment: {it.Name}");
+                //}
 
                 // subscribe to MQTT for all points
+                EquipmentItems = _equipmentService.GetAllEquipments().ToList();
+                //_equipmentService.GetAllEquipments().ForEach(x => EquipmentItems.Add(x));
+
                 await _mqttService.Connect();
                 foreach (var it in EquipmentItems)
                 {
@@ -158,14 +180,14 @@ namespace VibroMonitor.ViewModels
                 };
                 timer.Start();
 
-                // start alarms refresh timer (every 5 seconds)
-                _alarmsTimer = new System.Windows.Threading.DispatcherTimer();
-                _alarmsTimer.Interval = TimeSpan.FromSeconds(5);
-                _alarmsTimer.Tick += async (s, e) => await RefreshAlarmsAsync();
-                _alarmsTimer.Start();
+                // start alarms refresh timer (every 3 seconds instead of 5 for better responsiveness)
+                //_alarmsTimer = new System.Windows.Threading.DispatcherTimer();
+                //_alarmsTimer.Interval = TimeSpan.FromSeconds(3);
+                //_alarmsTimer.Tick += async (s, e) => await RefreshAlarmsAsync();
+                //_alarmsTimer.Start();
 
                 // initial load of alarms
-                await RefreshAlarmsAsync();
+                //await RefreshAlarmsAsync();
 
                 System.Diagnostics.Debug.WriteLine("[MainViewModel.InitializeAsync] Initialization complete");
             }
@@ -199,44 +221,56 @@ namespace VibroMonitor.ViewModels
                 var pwchange = App.Services?.GetService(typeof(ChangePasswordWindow)) as Views.ChangePasswordWindow;
                 pwchange.Owner = Application.Current.MainWindow;
                 if (pwchange.ShowDialog() ?? true)
-                    _db.SaveChangesAsync();
-
+                {
+                    // Password change is handled by ChangePasswordWindow itself
+                }
             }
         }
 
         [RelayCommand]
         private async Task AckAlarm(AlarmItem item)
         {
-            //AlarmItems.First(a => a.Id == item.Id).Acked = true;
-
-            item.Status = "Квитировано";
-            item.Acked = true;
-            item.AckedTime = DateTime.UtcNow;
-            await _alarmsContext.SaveChangesAsync();
-        }
-
-        private async Task RefreshAlarmsAsync()
-        {
             try
             {
-                var alarms = await _alarmsContext.AlarmItem
-                    .OrderByDescending(a => a.Created)
-                    .Take(100)
-                    .ToListAsync();
-
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    AlarmItems.Clear();
-                    foreach (var a in alarms)
-                        AlarmItems.Add(a);
-                });
+                await _alarmsService.AckAlarm(item.Id);
+                //await _databaseService.AcknowledgeAlarm(item.Id);
+                //item.Status = "Квитировано";
+                //item.Acked = true;
+                //item.AckedTime = DateTime.UtcNow;
             }
             catch (Exception ex)
             {
-                // log or ignore for now
-                Console.WriteLine($"Failed to refresh alarms: {ex.Message}");
+                Console.WriteLine($"Failed to acknowledge alarm: {ex.Message}");
             }
         }
+
+        //private async Task RefreshAlarmsAsync()
+        //{
+        //    try
+        //    {
+        //        var alarms = await _databaseService.Execute(async context =>
+        //        {
+        //            return await context.AlarmItem
+        //                .AsNoTracking()
+        //                .OrderByDescending(a => a.Created)
+        //                .Take(100)
+        //                .ToListAsync();
+        //        });
+
+        //        Application.Current.Dispatcher.Invoke(() =>
+        //        {
+        //            AlarmItems.Clear();
+        //            foreach (var a in alarms)
+        //                AlarmItems.Add(a);
+        //        });
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        // log or ignore for now
+        //        Console.WriteLine($"Failed to refresh alarms: {ex.Message}");
+        //    }
+        //}
+
         [RelayCommand]
         private async Task OpenEquipment(EquipmentItem item)
         {
@@ -252,16 +286,16 @@ namespace VibroMonitor.ViewModels
 
                 await _mqttService.Connect();
 
-                // ensure points are loaded
-                var equipment = await _db.EquipmentItems.Include(x => x.Points).Include(x => x.Alarms).FirstOrDefaultAsync(x => x.Id == item.Id);
-                if (equipment == null)
-                {
-                    System.Diagnostics.Debug.WriteLine("[MainViewModel.OpenEquipment] Equipment not found in DB");
-                    return;
-                }
+                // ensure points are loaded from db (use basic load without images for speed)
+                //var equipment = await _databaseService.GetEquipmentWithDetails(item.Id);
+                //if (equipment == null)
+                //{
+                //    System.Diagnostics.Debug.WriteLine("[MainViewModel.OpenEquipment] Equipment not found in DB");
+                //    return;
+                //}
 
                 var admin = App.Services?.GetService(typeof(AdminService)) as AdminService;
-                var vm = new EquipmentDetailsViewModel(equipment, _mqttService, _factory, admin!, _logger);
+                var vm = new EquipmentDetailsViewModel(item, _alarmsService, _mqttService, _databaseService, admin!, _logger);
 
                 // Create EquipmentDetailsPage with navigation service
                 var page = new Views.EquipmentDetailsPage(vm, _navigationService);
@@ -271,7 +305,7 @@ namespace VibroMonitor.ViewModels
                 _navigationService.Navigate(page);
                 CurrentView = _navigationService.CurrentView;
 
-                System.Diagnostics.Debug.WriteLine($"[MainViewModel.OpenEquipment] Navigated successfully to equipment details: {equipment.Name}");
+                System.Diagnostics.Debug.WriteLine($"[MainViewModel.OpenEquipment] Navigated successfully to equipment details: {item.Name}");
             }
             catch (Exception ex)
             {
@@ -282,8 +316,28 @@ namespace VibroMonitor.ViewModels
         [RelayCommand]
         private async Task AckAll()
         {
-            await _alarmsContext.AlarmItem.Where(a => a.Acked == false).ForEachAsync(a => a.Acked = true);
-            await _alarmsContext.SaveChangesAsync();
+            try
+            {
+                await _alarmsService.AckAllAlarms();
+                //await _databaseService.Execute(async context =>
+                //{
+                //    var unackedAlarms = await context.AlarmItem.Where(a => !a.Acked).ToListAsync();
+                //    foreach (var alarm in unackedAlarms)
+                //    {
+                //        alarm.Acked = true;
+                //        alarm.AckedTime = DateTime.UtcNow;
+                //        alarm.Status = "Квитировано";
+                //    }
+                //    await context.SaveChangesAsync();
+                //});
+
+                //// Refresh alarms in UI
+                //await RefreshAlarmsAsync();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Failed to acknowledge all alarms: {ex.Message}");
+            }
         }
 
         [RelayCommand]
@@ -291,7 +345,7 @@ namespace VibroMonitor.ViewModels
         {
             var newItem = new EquipmentItem() { Name = "", ImagePath = "" };
 
-            var vm = new EditEquipmentViewModel(_factory);
+            var vm = new EditEquipmentViewModel(_databaseService);
             vm.Initialize(newItem, () =>
             {
                 // VM saved the entity to DB; just add to UI collection
@@ -309,8 +363,19 @@ namespace VibroMonitor.ViewModels
                 // Если отменили, удалим из БД если что-то там было
                 if (newItem.Id != 0)
                 {
-                    _db.EquipmentItems.Remove(newItem);
-                    await _db.SaveChangesAsync();
+                    try
+                    {
+                        await _databaseService.Execute(async context =>
+                        {
+                            var item = await context.EquipmentItems.FirstOrDefaultAsync(x => x.Id == newItem.Id);
+                            if (item != null)
+                            {
+                                context.EquipmentItems.Remove(item);
+                                await context.SaveChangesAsync();
+                            }
+                        });
+                    }
+                    catch { }
                 }
             }
         }
@@ -318,7 +383,7 @@ namespace VibroMonitor.ViewModels
         [RelayCommand]
         private async Task EditEquipment(EquipmentItem item)
         {
-            var vm = new EditEquipmentViewModel(_factory);
+            var vm = new EditEquipmentViewModel(_databaseService);
             vm.Initialize(item, () =>
             {
                 // persistence handled in VM
@@ -330,7 +395,7 @@ namespace VibroMonitor.ViewModels
             };
 
             window.ShowDialog();
-            var items = await _db.EquipmentItems.Include(x => x.Points).Include(x => x.Images).ToListAsync();
+            var items = await _databaseService.GetAllEquipmentWithDetails();
             EquipmentItems.Clear();
             foreach (var it in items)
                 EquipmentItems.Add(it);
@@ -343,9 +408,23 @@ namespace VibroMonitor.ViewModels
             if (result != MessageBoxResult.Yes)
                 return;
 
-            _db.EquipmentItems.Remove(item);
-            await _db.SaveChangesAsync();
-            EquipmentItems.Remove(item);
+            try
+            {
+                await _databaseService.Execute(async context =>
+                {
+                    var itemToDelete = await context.EquipmentItems.FirstOrDefaultAsync(x => x.Id == item.Id);
+                    if (itemToDelete != null)
+                    {
+                        context.EquipmentItems.Remove(itemToDelete);
+                        await context.SaveChangesAsync();
+                    }
+                });
+                EquipmentItems.Remove(item);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка при удалении оборудования: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 }

@@ -31,13 +31,13 @@
     (function(){
       const now = Date.now();
       const points = [];
-      const step = 15 * 60 * 1000; // 15 minutes
-      const samples = 24 * 4; // 24 hours
+      const step = 1000; // 1sec
+      const samples = 60 * 60 * 24; // 24 hours
       let base = now - (samples-1) * step;
       for (let i=0;i<samples;i++){
         // sample value: base sine + noise
         const t = base + i*step;
-        const v = 5 + 3*Math.sin(i/6) + (Math.random()-0.5)*0.6;
+        const v = 5 + 3*Math.sin(i/6) + (Math.random()-0.1)*0.9;
         points.push([t, Math.round(v*100)/100]);
       }
 
@@ -79,7 +79,16 @@
           title: { text: sensorName },
           yAxis: { opposite: false, min: ext.min, max: ext.max, plotLines: buildPlotLines(hi, hiHi) },
           tooltip: { formatter: function(){ return sensorName + ': ' + Highcharts.numberFormat(this.y, 2); } },
-          series: [{ name: sensorName, data: points, tooltip: { valueDecimals: 2 } }]
+          series: [{ name: sensorName, data: points, tooltip: { valueDecimals: 2 }, dataGrouping: {
+					approximation: function (groupData) {
+						if (groupData.some(num => num >= hi)) {
+							return Math.max(...groupData);
+						} else {
+							return groupData.reduce((sum, num) => sum + num, 0) / groupData.length;
+						}
+					}
+				} 
+			}]
         });
 
         // ensure full reflow
